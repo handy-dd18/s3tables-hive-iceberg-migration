@@ -12,7 +12,7 @@ Zenn の記事で使います。
 | スクリプト | 記事の内容 | 動作確認 |
 | --- | --- | --- |
 | `policy.py` | 不整合ファイルの事前レビューと移行ポリシー | 確認済み |
-| `sync.py` | Sync でのファイルの追加・削除・上書きと切り替え | 未実施 |
+| `sync.py` | Sync でのファイルの追加・削除・上書きと切り替え | 確認済み |
 | `benchmark.py` | 移行前後のクエリ性能とコンパクション | 未実施 |
 
 `cleanup.sh` と `delete_tables.py` は、まだ動作を確認していません。
@@ -63,6 +63,44 @@ python3 policy.py relaxed                # drop / setNull で移行する
 python3 policy.py touch-normal
 python3 policy.py review --table orders_dirty_fail_2
 python3 policy.py approve <migrationId>  # pendingReview で停止した場合のみ
+```
+
+## 2. Sync
+
+上から順に実行します。`complete` は取り消せません。
+`compare` と `files` は、確認したいタイミングで実行します。
+
+```bash
+python3 sync.py setup
+python3 sync.py start
+python3 sync.py compare
+
+# 追加
+python3 sync.py add
+python3 sync.py sync
+python3 sync.py compare
+
+# 削除
+python3 sync.py files
+python3 sync.py delete
+python3 sync.py sync
+python3 sync.py files
+python3 sync.py compare
+
+# 上書きと復旧
+python3 sync.py overwrite
+python3 sync.py sync
+python3 sync.py list
+python3 sync.py sync       # 何も直さずに再実行する
+python3 sync.py rename
+python3 sync.py sync
+python3 sync.py compare
+
+# 切り替え
+python3 sync.py insert     # Complete 前は失敗する
+python3 sync.py complete
+python3 sync.py insert     # Complete 後
+python3 sync.py sync       # Complete 後はエラーになる
 ```
 
 ## 後片付け
