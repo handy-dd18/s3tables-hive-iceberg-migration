@@ -54,6 +54,14 @@ def touch_normal(args):
         print(f"uploaded: {key}")
 
 
+def touch_extra(args):
+    """列を追加したファイルを同じキーに再アップロードして、更新日時を新しくする"""
+    f = next((common.DATA_DIR / SOURCE).rglob("extra_column.parquet"))
+    key = f"hive/{SOURCE}/{f.relative_to(common.DATA_DIR / SOURCE).as_posix()}"
+    common.client("s3").upload_file(str(f), common.config()["source_bucket"], key)
+    print(f"uploaded: {key}")
+
+
 def relaxed(args):
     common.start_migration(SOURCE, RELAXED_TABLE, policies={
         "unmatchedSourceFieldsPolicy": "drop",
@@ -73,7 +81,7 @@ def relaxed(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
-    for func in (setup, review, approve, relaxed, touch_normal):
+    for func in (setup, review, approve, relaxed, touch_normal, touch_extra):
         p = sub.add_parser(func.__name__.replace("_", "-"))
         p.set_defaults(func=func)
         if func is review:
