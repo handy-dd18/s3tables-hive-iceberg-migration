@@ -65,6 +65,23 @@ python3 policy.py review --table orders_dirty_fail_2
 python3 policy.py approve <migrationId>  # pendingReview で停止した場合のみ
 ```
 
+### 列を追加したファイルがサンプルの場合
+
+環境を作り直した直後に実行します。
+
+```bash
+python3 policy.py setup
+python3 policy.py touch-extra
+python3 policy.py review --table orders_dirty_fail_extra
+```
+
+サンプルに使われたファイルは、テーブル互換性レポートの `schemaInference.sample` の行で確認します。
+
+```bash
+grep -E 'schemaInference.sample|schemaValidation.sample|invalid' \
+  results/reports/<migrationId>/table-compatibility-report/v1/report.csv
+```
+
 ## 2. Sync
 
 上から順に実行します。`complete` は取り消せません。
