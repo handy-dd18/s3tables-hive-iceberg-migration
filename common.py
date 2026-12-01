@@ -1,3 +1,4 @@
+import csv
 import json
 import statistics
 import subprocess
@@ -108,25 +109,51 @@ def show_files(table):
     )
 
 
-def bench(table, label, source, queries, runs=5):
-    context = {} if source == "hive" else dest_context()
+def bench(table, targets, queries, runs=5):
+    """targets は (ラベル, "hive" または "dest") のリスト。複数ある場合は交互に実行する"""
     path = RESULTS_DIR / "bench.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
         path.write_text("label,query,run,engine_ms,scanned_bytes,reused,query_id\n")
     for name, sql in queries.items():
-        times, scanned = [], []
+        times = {label: [] for label, _ in targets}
+        scanned = {label: [] for label, _ in targets}
         for run in range(1, runs + 1):
-            execution = run_query(sql.format(table=table), **context)
-            stats = execution["Statistics"]
-            times.append(stats["EngineExecutionTimeInMillis"])
-            scanned.append(stats["DataScannedInBytes"])
-            reused = stats.get("ResultReuseInformation", {}).get("ReusedPreviousResult")
-            with path.open("a") as f:
-                f.write(f"{label},{name},{run},{times[-1]},{scanned[-1]},{reused},"
-                        f"{execution['QueryExecutionId']}\n")
-        print(f"{label} {name}: median {statistics.median(times)} ms, "
-              f"scanned {statistics.median(scanned):,} bytes")
+            for label, source in targets:
+                context = {} if source == "hive" else dest_context()
+                execution = run_query(sql.format(table=table), **context)
+                stats = execution["Statistics"]
+                times[label].append(stats["EngineExecutionTimeInMillis"])
+                scanned[label].append(stats["DataScannedInBytes"])
+                reused = stats.get("ResultReuseInformation", {}).get("ReusedPreviousResult")
+                with path.open("a") as f:
+                    f.write(f"{label},{name},{run},{times[label][-1]},{scanned[label][-1]},{reused},"
+                            f"{execution['QueryExecutionId']}\n")
+        for label, _ in targets:
+            print(f"{label} {name}: median {statistics.median(times[label])} ms "
+                  f"(min {min(times[label])}, max {max(times[label])}), "
+                  f"scanned {statistics.median(scanned[label]):,} bytes")
+
+
+def bench_stats():
+    """計測済みのクエリについて、Athena が記録した時間の内訳を中央値で表示する"""
+    with (RESULTS_DIR / "bench.csv").open() as f:
+        rows = list(csv.DictReader(f))
+    ids = [r["query_id"] for r in rows]
+    stats = {}
+    for i in range(0, len(ids), 50):
+        res = client("athena").batch_get_query_execution(QueryExecutionIds=ids[i:i + 50])
+        stats.update({e["QueryExecutionId"]: e["Statistics"] for e in res["QueryExecutions"]})
+    groups = {}
+    for r in rows:
+        if r["query_id"] in stats:
+            groups.setdefault((r["query"], r["label"]), []).append(stats[r["query_id"]])
+    keys = ["QueryQueueTimeInMillis", "QueryPlanningTimeInMillis",
+            "EngineExecutionTimeInMillis", "TotalExecutionTimeInMillis"]
+    print("query label n " + " ".join(k.removesuffix("TimeInMillis") for k in keys))
+    for (name, label), values in sorted(groups.items()):
+        medians = [statistics.median([v[k] for v in values if k in v] or [0]) for k in keys]
+        print(name, label, len(values), *medians)
 
 
 # --- テーブル移行 ---
