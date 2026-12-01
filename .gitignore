@@ -7,3 +7,4 @@ results/
 *.tfstate
 *.tfstate.*
 *.tfvars
+.venv-spark/

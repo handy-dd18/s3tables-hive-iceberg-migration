@@ -7,15 +7,16 @@ Zenn の記事で使います。
 
 各スクリプトの動作確認は、作者が実機の AWS 環境で手動で実施します。
 確認が終わった記事の分から、プルリクエストを作成してマージします。
-未確認の記事のスクリプトは、確認後に追加します。
 
 | スクリプト | 記事の内容 | 動作確認 |
 | --- | --- | --- |
 | `policy.py` | 不整合ファイルの事前レビューと移行ポリシー | 確認済み |
 | `sync.py` | Sync でのファイルの追加・削除・上書きと切り替え | 確認済み |
-| `benchmark.py` | 移行前後のクエリ性能とコンパクション | 未実施 |
+| `benchmark.py` | 移行前後のクエリ性能とコンパクション | 確認済み |
+| `compact.py` | Spark での手動コンパクション | 確認済み |
 
 後片付けの `cleanup.sh` は動作を確認しています。移行中のジョブがある場合のキャンセルは、確認していません。
+`benchmark.py small-sync` を途中で失敗した状態から再実行する場合の動きは、確認していません。
 
 AWS の利用料金がかかります。検証が終わったら「後片付け」を実行してください。
 
@@ -119,6 +120,63 @@ python3 sync.py complete
 python3 sync.py insert     # Complete 後
 python3 sync.py sync       # Complete 後はエラーになる
 ```
+
+## 3. クエリ性能とコンパクション
+
+デフォルトでは 600 ファイル、1,200 万行（約 290 MiB）を生成します。
+
+```bash
+# 移行前
+python3 benchmark.py setup
+python3 benchmark.py bench t1_hive --source hive
+
+# 移行直後
+python3 benchmark.py start
+python3 benchmark.py files
+python3 benchmark.py bench t2_migrated --source dest
+python3 benchmark.py bench-pair            # 移行元と移行先を交互に計測する
+
+# 小さいファイルを追加する Sync を10回実行して、切り替える
+python3 benchmark.py small-sync            # 30分以上かかる
+python3 benchmark.py files
+python3 benchmark.py snapshots
+python3 benchmark.py complete
+python3 benchmark.py bench t3_before_compaction --source dest --runs 15
+
+# 自動コンパクションの状態を確認する（実行のタイミングは指定できない）
+python3 benchmark.py maintenance
+python3 benchmark.py files
+python3 benchmark.py snapshots
+```
+
+作者の確認では、状態が `Successful` になっても、追加した小さいファイルはまとめられませんでした。
+状態だけでなく、`files` と `snapshots` で確認してください。
+
+計測値は `results/bench.csv` に追記します。`bench-stats` は、計測済みのクエリの時間の内訳を表示します。
+後片付けの前に実行してください。
+
+```bash
+python3 benchmark.py bench-stats
+```
+
+### 手動コンパクション
+
+Athena の `OPTIMIZE` は S3 Tables では使えないため、手元の PC で Spark の `rewrite_data_files` を実行します。
+`dt=2026-11-04` のパーティションが対象です。Java は `jdk4py` でインストールします。
+次の例は [uv](https://docs.astral.sh/uv/) で Python 3.11 の仮想環境を作ります。
+
+```bash
+uv venv --python 3.11 .venv-spark
+uv pip install --python .venv-spark/bin/python -r requirements-compact.txt
+
+(eval "$(aws configure export-credentials --format env)" && AWS_REGION=ap-northeast-1 .venv-spark/bin/python -u compact.py)
+
+python3 benchmark.py files
+python3 benchmark.py snapshots
+python3 benchmark.py bench t5_manual_compaction --source dest --runs 15
+```
+
+初回は Maven から依存パッケージをダウンロードします。
 
 ## 後片付け
 
